@@ -1,6 +1,7 @@
 # Laporan Tugas Pekan 13 - Integrasi Layanan Kecerdasan Buatan (AI) Berbasis API
 
 Proyek: Student Manager (Vite React + NestJS REST API + PostgreSQL + Prisma ORM)
+Repository GitHub: https://github.com/Fiqriananda/student-management/tree/tugas-13
 
 ---
 

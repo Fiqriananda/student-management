@@ -8,7 +8,7 @@ import {
 
 const API_BASE = import.meta.env.VITE_API_URL || '/api/students';
 const AI_ENDPOINT = import.meta.env.VITE_AI_URL || '/api/ai/parse-student';
-const APP_AUTH_TOKEN = import.meta.env.VITE_APP_AUTH_TOKEN || 'student-app-local-token';
+const APP_AUTH_TOKEN = import.meta.env.VITE_APP_AUTH_TOKEN || '';
 const EMPTY_FORM = { nim: '', name: '', major: '', semester: '4', gpa: '3.50' };
 const PAGE_SIZE = 5;
 
