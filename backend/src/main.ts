@@ -4,9 +4,7 @@ import { AppModule } from './app.module';
 
 try {
   process.loadEnvFile();
-} catch {
-  // .env is optional when env vars are supplied by the host
-}
+} catch {}
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);

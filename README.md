@@ -9,6 +9,7 @@ Aplikasi web fullstack manajemen data mahasiswa yang terdiri dari folder `fronte
 - Endpoint statistik (`GET /api/students/stats`) menggunakan `count`, `aggregate`, dan `groupBy` untuk menampilkan total mahasiswa, rata-rata IPK, serta jumlah mahasiswa per jurusan.
 - Antarmuka web Vite + React responsif untuk tampilan desktop dan mobile dengan debounced search, pagination, dan memoization.
 - Unit test menggunakan Vitest untuk logika murni frontend dengan pola Arrange-Act-Assert.
+- Integrasi AI Gemini API di backend (`POST /api/ai/parse-student`) dengan guard autentikasi, validasi input, normalisasi output, dan alur human-in-the-loop di frontend.
 
 ## Teknologi
 
@@ -114,6 +115,7 @@ Aplikasi frontend berjalan di `http://localhost:5173` dan meneruskan request `/a
 | POST | `/api/students` | Menambahkan data mahasiswa baru |
 | PATCH | `/api/students/:id` | Memperbarui data mahasiswa berdasarkan ID |
 | DELETE | `/api/students/:id` | Menghapus data mahasiswa berdasarkan ID |
+| POST | `/api/ai/parse-student` | Mengubah teks deskripsi bebas menjadi draf data mahasiswa terstruktur via Gemini API (memerlukan header `x-api-token`) |
 
 ## Tugas 12: Unit Testing dan Optimisasi Performa
 
@@ -191,3 +193,27 @@ Rekomendasi teratas yang ditemukan pada audit awal:
 ![Filter dan Statistik](docs/screenshots/04-filter-and-stats.png)
 
 ![Response JSON Statistik](docs/screenshots/05-api-stats-json.png)
+
+## Tugas 13: Integrasi Layanan AI Berbasis API
+
+Laporan lengkap (diagram arsitektur dan trust boundary, analisis OWASP Top 10 for LLM Applications, dan keputusan desain) tersedia di [docs/LAPORAN_PEKAN_13.md](docs/LAPORAN_PEKAN_13.md) dan versi PDF di [docs/LAPORAN_PEKAN_13.pdf](docs/LAPORAN_PEKAN_13.pdf).
+
+### Ringkasan Fitur AI
+
+- Endpoint backend `POST /api/ai/parse-student` memanggil Gemini API menggunakan `GEMINI_API_KEY` yang hanya disimpan di `backend/.env`.
+- Endpoint dilindungi `AiAuthGuard` (`x-api-token`), validasi input (`validateParseStudentInput`), dan normalisasi output dengan fallback (`normalizeStudentDraft`).
+- Frontend menerapkan prinsip human-in-the-loop: hasil AI hanya mengisi form sebagai draf (**Draf AI - Belum Disimpan**) dan tidak tersimpan ke database sebelum pengguna menekan tombol **Simpan**.
+
+### Screenshot Pengujian AI
+
+#### 1. Pengujian API Key Tidak Valid (Pesan Error Jelas, Tanpa Crash)
+
+![Pengujian API Key Tidak Valid](docs/screenshots/11-ai-invalid-key-error.png)
+
+#### 2. Pengujian Prompt Injection (Ternormalisasi ke Nilai Fallback Aman)
+
+![Pengujian Prompt Injection](docs/screenshots/12-ai-prompt-injection-safe.png)
+
+#### 3. Pengujian Normal (Draf AI Human-in-the-Loop)
+
+![Pengujian Draf AI Human-in-the-Loop](docs/screenshots/13-ai-draft-human-in-loop.png)
