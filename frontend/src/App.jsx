@@ -1,71 +1,138 @@
-import { useEffect, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useState } from 'react';
+import { useDebounce } from './hooks/useDebounce.js';
+import {
+  calculateStudentStats,
+  filterStudents,
+  validateStudentForm,
+} from './utils/studentUtils.js';
 
 const API_BASE = import.meta.env.VITE_API_URL || '/api/students';
 const EMPTY_FORM = { nim: '', name: '', major: '', semester: '4', gpa: '3.50' };
+const PAGE_SIZE = 5;
+
+const StudentRow = memo(function StudentRow({ student, onEdit, onDelete }) {
+  return (
+    <tr>
+      <td>{student.nim}</td>
+      <td><strong>{student.name}</strong></td>
+      <td>{student.major}</td>
+      <td>{student.semester}</td>
+      <td>{Number(student.gpa).toFixed(2)}</td>
+      <td>
+        <div className="row-actions">
+          <button type="button" className="btn-secondary btn-sm" onClick={() => onEdit(student)}>
+            Edit
+          </button>
+          <button type="button" className="btn-danger btn-sm del-btn" onClick={() => onDelete(student.id)}>
+            Hapus
+          </button>
+        </div>
+      </td>
+    </tr>
+  );
+});
+
+const StudentCard = memo(function StudentCard({ student, onEdit, onDelete }) {
+  return (
+    <div className="student-card">
+      <div className="student-card-head">
+        <strong>{student.name}</strong>
+        <span>{student.nim}</span>
+      </div>
+      <div className="student-meta">
+        {student.major} | Semester {student.semester} | IPK {Number(student.gpa).toFixed(2)}
+      </div>
+      <div className="row-actions">
+        <button type="button" className="btn-secondary btn-sm flex-1" onClick={() => onEdit(student)}>
+          Edit
+        </button>
+        <button type="button" className="btn-danger btn-sm flex-1" onClick={() => onDelete(student.id)}>
+          Hapus
+        </button>
+      </div>
+    </div>
+  );
+});
 
 export default function App() {
   const [students, setStudents] = useState([]);
-  const [stats, setStats] = useState({ totalStudents: 0, averageGpa: 0, byMajor: [] });
   const [form, setForm] = useState(EMPTY_FORM);
   const [editId, setEditId] = useState(null);
   const [majorFilter, setMajorFilter] = useState('');
   const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
   const [status, setStatus] = useState({ text: '', error: false });
 
-  async function loadStats() {
-    const res = await fetch(`${API_BASE}/stats`);
-    if (res.ok) setStats(await res.json());
-  }
+  const debouncedSearch = useDebounce(search, 300);
 
-  async function loadStudents(major = majorFilter, q = search) {
-    const params = new URLSearchParams();
-    if (major) params.set('major', major);
-    if (q.trim()) params.set('search', q.trim());
-    const qs = params.toString() ? `?${params.toString()}` : '';
-    const res = await fetch(`${API_BASE}${qs}`);
+  const loadStudents = useCallback(async () => {
+    const res = await fetch(API_BASE);
     if (res.ok) {
       const body = await res.json();
-      setStudents(body.data);
+      setStudents(Array.isArray(body.data) ? body.data : []);
     }
-  }
-
-  useEffect(() => {
-    loadStats();
   }, []);
 
   useEffect(() => {
-    loadStudents(majorFilter, search);
-  }, [majorFilter, search]);
+    loadStudents();
+  }, [loadStudents]);
 
-  async function handleSubmit(e) {
-    e.preventDefault();
-    const payload = {
-      nim: form.nim.trim(),
-      name: form.name.trim(),
-      major: form.major.trim(),
-      semester: Number(form.semester),
-      gpa: Number(form.gpa),
-    };
-    const res = await fetch(editId ? `${API_BASE}/${editId}` : API_BASE, {
-      method: editId ? 'PATCH' : 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      setStatus({ text: err.message || 'Gagal menyimpan data', error: true });
-      return;
-    }
-    setStatus({
-      text: editId ? 'Data berhasil diperbarui' : 'Data berhasil ditambahkan',
-      error: false,
-    });
-    setForm(EMPTY_FORM);
-    setEditId(null);
-    await Promise.all([loadStats(), loadStudents(majorFilter, search)]);
-  }
+  const stats = useMemo(() => calculateStudentStats(students), [students]);
 
-  function handleEdit(s) {
+  const filteredStudents = useMemo(
+    () => filterStudents(students, { major: majorFilter, search: debouncedSearch }),
+    [students, majorFilter, debouncedSearch],
+  );
+
+  const totalPages = Math.max(1, Math.ceil(filteredStudents.length / PAGE_SIZE));
+  const currentPage = Math.min(page, totalPages);
+
+  const paginatedStudents = useMemo(() => {
+    const start = (currentPage - 1) * PAGE_SIZE;
+    return filteredStudents.slice(start, start + PAGE_SIZE);
+  }, [filteredStudents, currentPage]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [majorFilter, debouncedSearch]);
+
+  const handleSubmit = useCallback(
+    async (e) => {
+      e.preventDefault();
+      const validation = validateStudentForm(form);
+      if (!validation.valid) {
+        setStatus({ text: validation.errors[0], error: true });
+        return;
+      }
+      const payload = {
+        nim: form.nim.trim(),
+        name: form.name.trim(),
+        major: form.major.trim(),
+        semester: Number(form.semester),
+        gpa: Number(form.gpa),
+      };
+      const res = await fetch(editId ? `${API_BASE}/${editId}` : API_BASE, {
+        method: editId ? 'PATCH' : 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        setStatus({ text: err.message || 'Gagal menyimpan data', error: true });
+        return;
+      }
+      setStatus({
+        text: editId ? 'Data berhasil diperbarui' : 'Data berhasil ditambahkan',
+        error: false,
+      });
+      setForm(EMPTY_FORM);
+      setEditId(null);
+      await loadStudents();
+    },
+    [form, editId, loadStudents],
+  );
+
+  const handleEdit = useCallback((s) => {
     setEditId(s.id);
     setForm({
       nim: s.nim,
@@ -75,22 +142,25 @@ export default function App() {
       gpa: String(s.gpa),
     });
     window.scrollTo({ top: 0, behavior: 'smooth' });
-  }
+  }, []);
 
-  async function handleDelete(id) {
-    const res = await fetch(`${API_BASE}/${id}`, { method: 'DELETE' });
-    if (!res.ok) {
-      setStatus({ text: 'Gagal menghapus data', error: true });
-      return;
-    }
-    setStatus({ text: 'Data berhasil dihapus', error: false });
-    await Promise.all([loadStats(), loadStudents(majorFilter, search)]);
-  }
+  const handleDelete = useCallback(
+    async (id) => {
+      const res = await fetch(`${API_BASE}/${id}`, { method: 'DELETE' });
+      if (!res.ok) {
+        setStatus({ text: 'Gagal menghapus data', error: true });
+        return;
+      }
+      setStatus({ text: 'Data berhasil dihapus', error: false });
+      await loadStudents();
+    },
+    [loadStudents],
+  );
 
-  function handleCancel() {
+  const handleCancel = useCallback(() => {
     setEditId(null);
     setForm(EMPTY_FORM);
-  }
+  }, []);
 
   return (
     <div className="container">
@@ -100,7 +170,7 @@ export default function App() {
           <p className="subtitle">Vite React + NestJS REST API + PostgreSQL + Prisma ORM</p>
         </div>
         <span className="badge">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" aria-hidden="true">
             <ellipse cx="12" cy="5" rx="9" ry="3" />
             <path d="M3 5v14c0 1.66 4.03 3 9 3s9-1.34 9-3V5" />
             <path d="M3 12c0 1.66 4.03 3 9 3s9-1.34 9-3" />
@@ -206,12 +276,14 @@ export default function App() {
           <div className="filters">
             <input
               id="search-input"
+              aria-label="Cari mahasiswa berdasarkan NIM atau nama"
               placeholder="Cari NIM atau nama..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
             <select
               id="major-filter"
+              aria-label="Filter berdasarkan jurusan"
               value={majorFilter}
               onChange={(e) => setMajorFilter(e.target.value)}
             >
@@ -237,29 +309,13 @@ export default function App() {
                 </tr>
               </thead>
               <tbody id="table-body">
-                {students.length === 0 ? (
+                {paginatedStudents.length === 0 ? (
                   <tr>
                     <td colSpan="6" className="empty-state">Belum ada data mahasiswa.</td>
                   </tr>
                 ) : (
-                  students.map((s) => (
-                    <tr key={s.id}>
-                      <td>{s.nim}</td>
-                      <td><strong>{s.name}</strong></td>
-                      <td>{s.major}</td>
-                      <td>{s.semester}</td>
-                      <td>{Number(s.gpa).toFixed(2)}</td>
-                      <td>
-                        <div className="row-actions">
-                          <button type="button" className="btn-secondary btn-sm" onClick={() => handleEdit(s)}>
-                            Edit
-                          </button>
-                          <button type="button" className="btn-danger btn-sm del-btn" onClick={() => handleDelete(s.id)}>
-                            Hapus
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
+                  paginatedStudents.map((s) => (
+                    <StudentRow key={s.id} student={s} onEdit={handleEdit} onDelete={handleDelete} />
                   ))
                 )}
               </tbody>
@@ -267,30 +323,40 @@ export default function App() {
           </div>
 
           <div className="mobile-cards">
-            {students.length === 0 ? (
+            {paginatedStudents.length === 0 ? (
               <p className="empty-state">Belum ada data mahasiswa.</p>
             ) : (
-              students.map((s) => (
-                <div className="student-card" key={s.id}>
-                  <div className="student-card-head">
-                    <strong>{s.name}</strong>
-                    <span>{s.nim}</span>
-                  </div>
-                  <div className="student-meta">
-                    {s.major} | Semester {s.semester} | IPK {Number(s.gpa).toFixed(2)}
-                  </div>
-                  <div className="row-actions">
-                    <button type="button" className="btn-secondary btn-sm flex-1" onClick={() => handleEdit(s)}>
-                      Edit
-                    </button>
-                    <button type="button" className="btn-danger btn-sm flex-1" onClick={() => handleDelete(s.id)}>
-                      Hapus
-                    </button>
-                  </div>
-                </div>
+              paginatedStudents.map((s) => (
+                <StudentCard key={s.id} student={s} onEdit={handleEdit} onDelete={handleDelete} />
               ))
             )}
           </div>
+
+          <nav className="pagination" aria-label="Navigasi halaman">
+            <span className="pagination-info" id="pagination-info">
+              Halaman {currentPage} dari {totalPages} ({filteredStudents.length} data)
+            </span>
+            <div className="pagination-actions">
+              <button
+                type="button"
+                className="btn-secondary btn-sm"
+                id="prev-page"
+                disabled={currentPage <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+              >
+                Sebelumnya
+              </button>
+              <button
+                type="button"
+                className="btn-secondary btn-sm"
+                id="next-page"
+                disabled={currentPage >= totalPages}
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+              >
+                Berikutnya
+              </button>
+            </div>
+          </nav>
         </section>
       </main>
     </div>

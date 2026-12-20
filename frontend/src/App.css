@@ -2,11 +2,11 @@
   --bg: #f6f8fb;
   --card: #ffffff;
   --text: #111827;
-  --muted: #6b7280;
+  --muted: #4b5563;
   --border: #e5e7eb;
   --primary: #1d4ed8;
   --primary-hover: #1e40af;
-  --danger: #dc2626;
+  --danger: #b91c1c;
   --danger-bg: #fef2f2;
   --success-bg: #ecfdf5;
   --success-text: #065f46;
@@ -266,6 +266,32 @@ th {
   font-size: 0.85rem;
   color: var(--muted);
   margin-bottom: 10px;
+}
+
+.pagination {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+
+.pagination-info {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.pagination-actions {
+  display: flex;
+  gap: 8px;
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 @media (max-width: 820px) {
