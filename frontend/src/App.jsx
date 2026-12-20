@@ -7,6 +7,8 @@ import {
 } from './utils/studentUtils.js';
 
 const API_BASE = import.meta.env.VITE_API_URL || '/api/students';
+const AI_ENDPOINT = import.meta.env.VITE_AI_URL || '/api/ai/parse-student';
+const APP_AUTH_TOKEN = import.meta.env.VITE_APP_AUTH_TOKEN || 'student-app-local-token';
 const EMPTY_FORM = { nim: '', name: '', major: '', semester: '4', gpa: '3.50' };
 const PAGE_SIZE = 5;
 
@@ -58,6 +60,10 @@ export default function App() {
   const [students, setStudents] = useState([]);
   const [form, setForm] = useState(EMPTY_FORM);
   const [editId, setEditId] = useState(null);
+  const [isAiDraft, setIsAiDraft] = useState(false);
+  const [aiText, setAiText] = useState('');
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiFeedback, setAiFeedback] = useState({ type: '', text: '' });
   const [majorFilter, setMajorFilter] = useState('');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
@@ -96,6 +102,61 @@ export default function App() {
     setPage(1);
   }, [majorFilter, debouncedSearch]);
 
+  const handleAiParse = useCallback(async () => {
+    if (aiText.trim().length < 5) {
+      setAiFeedback({ type: 'error', text: 'Teks deskripsi minimal 5 karakter.' });
+      return;
+    }
+    setAiLoading(true);
+    setAiFeedback({ type: '', text: '' });
+    try {
+      const res = await fetch(AI_ENDPOINT, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-api-token': APP_AUTH_TOKEN,
+        },
+        body: JSON.stringify({ text: aiText }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setAiFeedback({
+          type: 'error',
+          text: body.message || `Gagal memproses permintaan AI (HTTP ${res.status}).`,
+        });
+        return;
+      }
+      const draft = body.draft;
+      setEditId(null);
+      setForm({
+        nim: draft.nim ?? '',
+        name: draft.name ?? '',
+        major: draft.major ?? 'Teknik Informatika',
+        semester: String(draft.semester ?? 1),
+        gpa: Number(draft.gpa ?? 0).toFixed(2),
+      });
+      setIsAiDraft(true);
+      if (draft.usedFallback) {
+        setAiFeedback({
+          type: 'warning',
+          text: `Draf dinormalisasi dengan nilai fallback: ${(draft.warnings || []).join('; ')}. Periksa kembali lalu klik Simpan.`,
+        });
+      } else {
+        setAiFeedback({
+          type: 'info',
+          text: 'Draf berhasil diisi oleh AI. Periksa seluruh data lalu klik Simpan untuk menyimpan ke database.',
+        });
+      }
+    } catch {
+      setAiFeedback({
+        type: 'error',
+        text: 'Tidak dapat terhubung ke server backend AI.',
+      });
+    } finally {
+      setAiLoading(false);
+    }
+  }, [aiText]);
+
   const handleSubmit = useCallback(
     async (e) => {
       e.preventDefault();
@@ -127,6 +188,7 @@ export default function App() {
       });
       setForm(EMPTY_FORM);
       setEditId(null);
+      setIsAiDraft(false);
       await loadStudents();
     },
     [form, editId, loadStudents],
@@ -134,6 +196,7 @@ export default function App() {
 
   const handleEdit = useCallback((s) => {
     setEditId(s.id);
+    setIsAiDraft(false);
     setForm({
       nim: s.nim,
       name: s.name,
@@ -159,6 +222,7 @@ export default function App() {
 
   const handleCancel = useCallback(() => {
     setEditId(null);
+    setIsAiDraft(false);
     setForm(EMPTY_FORM);
   }, []);
 
@@ -167,7 +231,7 @@ export default function App() {
       <header>
         <div>
           <h1>Student Manager</h1>
-          <p className="subtitle">Vite React + NestJS REST API + PostgreSQL + Prisma ORM</p>
+          <p className="subtitle">Vite React + NestJS REST API + PostgreSQL + Prisma ORM + AI Draft</p>
         </div>
         <span className="badge">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" aria-hidden="true">
@@ -195,81 +259,120 @@ export default function App() {
       </section>
 
       <main className="layout">
-        <section className="card">
-          <h2 className="section-title">{editId ? 'Edit Mahasiswa' : 'Tambah Mahasiswa'}</h2>
-          <form onSubmit={handleSubmit}>
+        <div className="left-col">
+          <section className="card ai-card">
+            <h2 className="section-title">Isi Draf dengan AI</h2>
+            <p className="ai-hint">
+              Masukkan deskripsi teks bebas. AI hanya mengisi draf form dan tidak langsung menyimpan ke database.
+            </p>
             <div className="field">
-              <label htmlFor="nim">NIM</label>
-              <input
-                id="nim"
-                required
-                placeholder="2301001"
-                value={form.nim}
-                onChange={(e) => setForm({ ...form, nim: e.target.value })}
+              <label htmlFor="ai-prompt">Deskripsi Mahasiswa</label>
+              <textarea
+                id="ai-prompt"
+                rows="3"
+                placeholder="Contoh: Mahasiswa baru Raka Wijaya NIM 2301099 Teknik Informatika semester 4 IPK 3.82"
+                value={aiText}
+                onChange={(e) => setAiText(e.target.value)}
               />
             </div>
-            <div className="field">
-              <label htmlFor="name">Nama Lengkap</label>
-              <input
-                id="name"
-                required
-                placeholder="Budi Santoso"
-                value={form.name}
-                onChange={(e) => setForm({ ...form, name: e.target.value })}
-              />
+            <button
+              type="button"
+              id="ai-generate-btn"
+              className="btn-secondary btn-full"
+              disabled={aiLoading}
+              onClick={handleAiParse}
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                <path d="M12 3l1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2L12 3z" />
+              </svg>
+              {aiLoading ? 'Memproses AI...' : 'Buat Draf dengan AI'}
+            </button>
+            {aiFeedback.text && (
+              <div id="ai-feedback" className={`ai-feedback ${aiFeedback.type}`} role="status">
+                {aiFeedback.text}
+              </div>
+            )}
+          </section>
+
+          <section className="card">
+            <div className="form-header">
+              <h2 className="section-title">{editId ? 'Edit Mahasiswa' : 'Tambah Mahasiswa'}</h2>
+              {isAiDraft && <span className="draft-pill" id="draft-pill">Draf AI - Belum Disimpan</span>}
             </div>
-            <div className="field">
-              <label htmlFor="major">Jurusan</label>
-              <input
-                id="major"
-                required
-                placeholder="Teknik Informatika"
-                value={form.major}
-                onChange={(e) => setForm({ ...form, major: e.target.value })}
-              />
-            </div>
-            <div className="row-2">
+            <form onSubmit={handleSubmit}>
               <div className="field">
-                <label htmlFor="semester">Semester</label>
+                <label htmlFor="nim">NIM</label>
                 <input
-                  id="semester"
-                  type="number"
-                  min="1"
-                  max="14"
+                  id="nim"
                   required
-                  value={form.semester}
-                  onChange={(e) => setForm({ ...form, semester: e.target.value })}
+                  placeholder="2301001"
+                  value={form.nim}
+                  onChange={(e) => setForm({ ...form, nim: e.target.value })}
                 />
               </div>
               <div className="field">
-                <label htmlFor="gpa">IPK</label>
+                <label htmlFor="name">Nama Lengkap</label>
                 <input
-                  id="gpa"
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  max="4"
+                  id="name"
                   required
-                  value={form.gpa}
-                  onChange={(e) => setForm({ ...form, gpa: e.target.value })}
+                  placeholder="Budi Santoso"
+                  value={form.name}
+                  onChange={(e) => setForm({ ...form, name: e.target.value })}
                 />
               </div>
-            </div>
-            <div className="actions">
-              <button type="submit" className="btn-primary" id="submit-btn">
-                {editId ? 'Perbarui' : 'Simpan'}
-              </button>
-              {editId && (
-                <button type="button" className="btn-secondary" onClick={handleCancel}>
-                  Batal
+              <div className="field">
+                <label htmlFor="major">Jurusan</label>
+                <input
+                  id="major"
+                  required
+                  placeholder="Teknik Informatika"
+                  value={form.major}
+                  onChange={(e) => setForm({ ...form, major: e.target.value })}
+                />
+              </div>
+              <div className="row-2">
+                <div className="field">
+                  <label htmlFor="semester">Semester</label>
+                  <input
+                    id="semester"
+                    type="number"
+                    min="1"
+                    max="14"
+                    required
+                    value={form.semester}
+                    onChange={(e) => setForm({ ...form, semester: e.target.value })}
+                  />
+                </div>
+                <div className="field">
+                  <label htmlFor="gpa">IPK</label>
+                  <input
+                    id="gpa"
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    max="4"
+                    required
+                    value={form.gpa}
+                    onChange={(e) => setForm({ ...form, gpa: e.target.value })}
+                  />
+                </div>
+              </div>
+              <div className="actions">
+                <button type="submit" className="btn-primary" id="submit-btn">
+                  {editId ? 'Perbarui' : 'Simpan'}
                 </button>
-              )}
-            </div>
-            <div id="status-msg" className={`status-msg${status.error ? ' error' : ''}`} role="status">
-              {status.text}
-            </div>
-          </form>
-        </section>
+                {(editId || isAiDraft) && (
+                  <button type="button" className="btn-secondary" onClick={handleCancel}>
+                    Batal
+                  </button>
+                )}
+              </div>
+              <div id="status-msg" className={`status-msg${status.error ? ' error' : ''}`} role="status">
+                {status.text}
+              </div>
+            </form>
+          </section>
+        </div>
 
         <section className="card">
           <h2 className="section-title">Daftar Mahasiswa</h2>
